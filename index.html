@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Offline tasks">
+<meta name="theme-color" content="#2F3A1E">
+<meta name="robots" content="noindex,nofollow">
+<title>Offline tasks</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+:root{--bg:#F4F3EE;--card:#fff;--ink:#1E2414;--mute:#6B7160;--line:#DEDCD2;--olive:#4A5A2B;--dark:#2F3A1E;--red:#C8453B;--amber:#B98A00}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:calc(env(safe-area-inset-top,0px) + 10px) 14px calc(env(safe-area-inset-bottom,0px) + 90px)}
+h1{font:700 26px/1.1 Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);font-size:13px;margin:0 0 12px}
+.net{display:inline-block;border-radius:10px;padding:2px 9px;font-size:12px;font-weight:600;background:#E3EBD3;color:var(--olive)}
+.net.off{background:#F5D9D6;color:var(--red)}
+.tabs{display:flex;gap:6px;margin:10px 0 12px;background:#E9E7DE;border-radius:12px;padding:4px}
+.tabs button{flex:1;border:0;background:none;border-radius:9px;padding:9px 4px;font-weight:600;font-size:14px;font-family:inherit;color:var(--mute)}
+.tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.card h2{font-size:15px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+.cnt{background:#EEECE4;border-radius:9px;padding:1px 8px;font-size:12px;color:var(--mute)}
+.row{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .t{font-weight:600}.row .m{font-size:12px;color:var(--mute);margin-top:2px}
+.tag{display:inline-block;border-radius:8px;padding:0 6px;font-size:11px;font-weight:700;margin-right:4px}
+.tag.new{background:#E3EBD3;color:var(--olive)}.tag.late{background:#F5D9D6;color:var(--red)}.tag.sent{background:#EEECE4;color:var(--mute)}
+label{display:block;font-size:13px;color:var(--mute);margin:8px 0 4px}
+input,textarea{width:100%;font-size:16px;font-family:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:11px;background:#FBFAF6;color:var(--ink)}
+textarea{min-height:110px;resize:vertical}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:13px;font-weight:700;font-size:16px;font-family:inherit;background:var(--olive);color:#fff;margin-top:12px}
+.btn.ghost{background:#EEECE4;color:var(--ink)}
+.btn:disabled{opacity:.45}
+.empty{color:var(--mute);font-size:14px;margin:4px 0}
+.x{border:0;background:none;color:var(--mute);font-size:18px;padding:0 4px;margin-left:auto}
+.toast{position:fixed;left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);background:var(--dark);color:#fff;border-radius:12px;padding:12px 14px;font-size:14px;opacity:0;transform:translateY(10px);transition:.2s;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+.small{font-size:12px;color:var(--mute)}
+.warn{background:#FFF6DA;border:1px solid #EAD48A;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<h1>Offline tasks</h1>
+<p class="sub"><span id="net" class="net">Online</span> <span id="asof"></span></p>
+<div id="inst"></div>
+<div class="tabs" role="tablist">
+  <button data-tab="list" class="on">Tasks</button>
+  <button data-tab="add">Add</button>
+  <button data-tab="send">Send</button>
+</div>
+<main id="view"></main>
+<div id="toast" class="toast" role="status"></div>
+<input type="file" id="pick" accept=".json,application/json" hidden>
+<script>
+'use strict';
+const KEY='offline-tasks-v1';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const fmt=s=>{if(!s)return '';const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})};
+const stamp=()=>new Date().toISOString();
+const uid=()=>'off_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function sample(){const t=today(),a=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+  return {list:{asof:stamp(),sample:true,tasks:[
+    {id:'s1',title:'Sample: ask for searches on file 0001',due:a(-1),who:'Me'},
+    {id:'s2',title:'Sample: draft deed for file 0002',due:t,who:'Me'},
+    {id:'s3',title:'Sample: call the bank about file 0003',due:a(2),who:'Rebecca'},
+    {id:'s4',title:'Sample: tidy the archive',due:'',who:'Me'}]},items:[]}}
+function load(){try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&r.list&&Array.isArray(r.items))return r}catch(e){}return sample()}
+let S=load();
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){toast('Could not save on this phone: '+e.message);return false}}
+let tab='list';
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),3200)}
+function net(){const on=navigator.onLine;const n=$('#net');n.textContent=on?'Online':'Offline';n.classList.toggle('off',!on)}
+function pending(){return S.items.filter(i=>!i.sent)}
+function render(){
+  net();$('#asof').textContent='List from '+new Date(S.list.asof).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+(S.list.sample?' (made-up tasks)':'');
+  const standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  $('#inst').innerHTML=standalone?'':'<div class="warn"><b>Add this to your Home Screen</b> before you rely on it: tap the Share button, then “Add to Home Screen”. Open it from there from now on.</div>';
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+  const P=pending();document.querySelector('[data-tab="send"]').textContent='Send'+(P.length?' ('+P.length+')':'');
+  $('#view').innerHTML=tab==='list'?vList():tab==='add'?vAdd():vSend();
+}
+function vList(){
+  const t=today(),L=S.list.tasks.slice().sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
+  const od=L.filter(x=>x.due&&x.due<t),td=L.filter(x=>x.due===t),up=L.filter(x=>x.due&&x.due>t),nd=L.filter(x=>!x.due);
+  const row=(x,late)=>`<div class="row"><div><div class="t">${esc(x.title)}</div><div class="m">${late?'<span class="tag late">Overdue</span>':''}${x.due?esc(fmt(x.due)):'No due date'}${x.who?' · '+esc(x.who):''}</div></div></div>`;
+  const box=(h,a,late)=>a.length?`<section class="card"><h2>${h}<span class="cnt">${a.length}</span></h2>${a.map(x=>row(x,late)).join('')}</section>`:'';
+  const mine=S.items.filter(i=>i.kind==='task');
+  return box('Overdue',od,1)+box('Due today',td)+box('Coming up',up)+box('No due date',nd)
+   +(mine.length?`<section class="card"><h2>Added on this phone<span class="cnt">${mine.length}</span></h2>${mine.map(i=>`<div class="row"><div><div class="t">${esc(i.title)}</div><div class="m"><span class="tag ${i.sent?'sent':'new'}">${i.sent?'Sent':'Not sent yet'}</span>${i.due?esc(fmt(i.due)):'No due date'}</div></div></div>`).join('')}</section>`:'')
+   +(L.length?'':'<p class="empty">No tasks on this phone yet.</p>');
+}
+function vAdd(){return `<section class="card"><h2>New task</h2><form id="ft" autocomplete="off"><label for="tt">Task</label><input id="tt" name="title" maxlength="140" required placeholder="What needs doing?"><label for="td">Due date (optional)</label><input id="td" name="due" type="date"><button class="btn">Add task</button></form></section>
+<section class="card"><h2>New note</h2><form id="fn" autocomplete="off"><label for="nt">Title</label><input id="nt" name="title" maxlength="100" placeholder="e.g. Meeting with vendor"><label for="nb">Note</label><textarea id="nb" name="body" maxlength="5000" required placeholder="Write here…"></textarea><button class="btn">Add note</button></form></section>`}
+function vSend(){const P=pending(),sent=S.items.filter(i=>i.sent);
+  return `<section class="card"><h2>Waiting to go to Tasklane<span class="cnt">${P.length}</span></h2>${P.length?P.map(i=>`<div class="row"><div><div class="t">${i.kind==='note'?'📝 ':''}${esc(i.title||'(note)')}</div><div class="m">${i.kind==='task'?'Task'+(i.due?' · due '+esc(fmt(i.due)):''):'Note'} · added ${esc(new Date(i.added).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</div></div><button class="x" data-del="${i.id}" aria-label="Remove">✕</button></div>`).join(''):'<p class="empty">Nothing to send.</p>'}
+  <button class="btn" data-send ${P.length?'':'disabled'}>Send to Tasklane</button><p class="small">Then choose “Save to Files” › Google Drive › “Tasklane Backups”. Tasklane will ask you to approve each item.</p></section>
+  <section class="card"><h2>Update the task list</h2><p class="small">When you're online, pick the latest “Tasklane for phone” file from Google Drive.</p><button class="btn ghost" data-pick>Choose file from Drive</button></section>
+  ${sent.length?`<section class="card"><h2>Already sent<span class="cnt">${sent.length}</span></h2><p class="small">Kept on the phone as a spare copy until you clear them.</p><button class="btn ghost" data-clear>Clear sent items</button></section>`:''}`}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tab){tab=b.dataset.tab;render();scrollTo(0,0);return}
+  if(b.dataset.del){if(!confirm('Remove this item from the phone?'))return;S.items=S.items.filter(i=>i.id!==b.dataset.del);save();render();return}
+  if(b.hasAttribute('data-send')){send();return}
+  if(b.hasAttribute('data-pick')){$('#pick').click();return}
+  if(b.hasAttribute('data-clear')){if(!confirm('Clear the items you already sent? Only do this once Tasklane has them.'))return;S.items=S.items.filter(i=>!i.sent);save();render();return}
+});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=new FormData(f);
+  if(f.id==='ft'){const title=String(d.get('title')||'').trim();if(!title)return;const it={id:uid(),kind:'task',title,added:stamp()};const due=String(d.get('due')||'');if(due)it.due=due;S.items.push(it);if(save()){f.reset();toast('Task saved on this phone')}}
+  if(f.id==='fn'){const body=String(d.get('body')||'').trim();if(!body)return;const it={id:uid(),kind:'note',title:String(d.get('title')||'').trim(),body,added:stamp()};S.items.push(it);if(save()){f.reset();toast('Note saved on this phone')}}
+  document.activeElement&&document.activeElement.blur();render();
+});
+async function send(){
+  const P=pending();if(!P.length)return;
+  const now=new Date(),name='tasklane-offline-changes '+now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+' '+pad(now.getHours())+pad(now.getMinutes())+'.json';
+  const data=JSON.stringify({app:'tasklane-offline',version:1,made:now.toISOString(),items:P},null,1);
+  const file=new File([data],name,{type:'application/json'});
+  const mark=()=>{P.forEach(i=>{i.sent=now.toISOString()});save();render()};
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});mark();toast('Sent. Now approve it in Tasklane.');return}
+  }catch(e){if(e&&e.name==='AbortError'){toast('Not sent. Nothing was lost.');return}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+  if(confirm('Did you save the file to Google Drive? Tap OK only if it is saved.'))mark();
+}
+$('#pick').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  try{const j=JSON.parse(await f.text());if(!j||j.app!=='tasklane-phone'||!Array.isArray(j.tasks))throw new Error('This is not a Tasklane for phone file.');
+    S.list={asof:j.exported||stamp(),tasks:j.tasks.filter(t=>t&&t.title).map(t=>({id:String(t.id||''),title:String(t.title),due:t.due||'',who:t.who||''}))};save();tab='list';render();toast('Task list updated: '+S.list.tasks.length+' open tasks')}
+  catch(err){toast(err.message||'Could not read that file')}});
+addEventListener('online',render);addEventListener('offline',render);
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+</script>
+</body>
+</html>
