@@ -32,7 +32,7 @@ h1{font:700 26px/1.1 Georgia,serif;margin:4px 0 2px}
 .row:first-of-type{border-top:0}
 .row .t{font-weight:600}.row .m{font-size:12px;color:var(--mute);margin-top:2px}
 .tag{display:inline-block;border-radius:8px;padding:0 6px;font-size:11px;font-weight:700;margin-right:4px}
-.tag.new{background:#E3EBD3;color:var(--olive)}.tag.late{background:#F5D9D6;color:var(--red)}.tag.sent{background:#EEECE4;color:var(--mute)}
+.tag.new{background:#E3EBD3;color:var(--olive)}.tag.late{background:#F5D9D6;color:var(--red)}.sr{border-top:1px solid #E6E3D8;padding:8px 0}.sr summary{display:flex;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}.sr summary::-webkit-details-marker{display:none}.sr .nb{white-space:pre-wrap;font-size:14px;margin-top:6px;color:var(--mute)}.tag.sent{background:#EEECE4;color:var(--mute)}
 label{display:block;font-size:13px;color:var(--mute);margin:8px 0 4px}
 input,textarea{width:100%;font-size:16px;font-family:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:11px;background:#FBFAF6;color:var(--ink)}
 textarea{min-height:110px;resize:vertical}
@@ -108,17 +108,18 @@ function vSend(){const P=pending(),sent=S.items.filter(i=>i.sent);
   <button class="btn" data-copy ${P.length?'':'disabled'}>📋 Copy changes</button><p class="small">Then open Tasklane › More › Changes made offline, and paste. Tasklane asks you to approve each item.</p>
   <button class="btn ghost" data-send ${P.length?'':'disabled'}>Or save to Google Drive instead</button></section>
   <section class="card"><h2>Update the task list</h2><p class="small">If the Paste button at the top doesn't work: in Tasklane tap “Copy for phone”, then paste here.</p><textarea id="plist" rows="3" placeholder="Paste here" autocomplete="off" autocorrect="off" spellcheck="false"></textarea><button class="btn" data-uselist>Use this list</button><button class="btn ghost" data-pick>Or choose the file from Google Drive</button></section>
-  ${sent.length?`<section class="card"><h2>Already sent<span class="cnt">${sent.length}</span></h2><p class="small">Kept on the phone as a spare copy until you clear them.</p><button class="btn ghost" data-clear>Clear sent items</button></section>`:''}`}
+  ${sent.length?`<section class="card"><h2>Already sent<span class="cnt">${sent.length}</span></h2><p class="small">Kept on the phone as a spare copy. ✓ means Tasklane has it (shown after you next paste the list from Tasklane).</p>${sent.map(i=>`<details class="sr"><summary><span class="t">${i.got?'✓ ':''}${i.kind==='note'?'📝 ':''}${esc(i.title||'(note)')}</span><span class="m">${i.kind==='task'?'Task'+(i.due?' · due '+esc(fmt(i.due)):''):'Note'}</span></summary>${i.body?`<div class="nb">${esc(i.body)}</div>`:''}</details>`).join('')}<button class="btn ghost" data-copyagain>📋 Copy these again</button><p class="small">If the paste got lost, copy again. Tasklane ignores anything it already has.</p><button class="btn ghost" data-clear>Clear sent items</button></section>`:''}`}
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tab){tab=b.dataset.tab;render();scrollTo(0,0);return}
   if(b.dataset.del){if(!confirm('Remove this item from the phone?'))return;S.items=S.items.filter(i=>i.id!==b.dataset.del);save();render();return}
   if(b.hasAttribute('data-send')){send();return}
   if(b.hasAttribute('data-copy')){copyChanges();return}
+  if(b.hasAttribute('data-copyagain')){copyChanges(true);return}
   if(b.hasAttribute('data-clippaste')){clipPaste();return}
   if(b.hasAttribute('data-uselist')){const t=($('#plist')||{}).value||'';useList(t);return}
   if(b.hasAttribute('data-pick')){$('#pick').click();return}
-  if(b.hasAttribute('data-clear')){if(!confirm('Clear the items you already sent? Only do this once Tasklane has them.'))return;S.items=S.items.filter(i=>!i.sent);save();render();return}
+  if(b.hasAttribute('data-clear')){{const nG=S.items.filter(i=>i.sent&&!i.got).length;if(!confirm(nG?'Clear the items you already sent? '+nG+' not yet confirmed as in Tasklane. Only clear them once Tasklane has them.':'Clear the items you already sent? Tasklane has them all.'))return}S.items=S.items.filter(i=>!i.sent);save();render();return}
 });
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=new FormData(f);
   if(f.id==='ft'){const title=String(d.get('title')||'').trim();if(!title)return;const it={id:uid(),kind:'task',title,added:stamp()};const due=String(d.get('due')||'');if(due)it.due=due;S.items.push(it);if(save()){f.reset();toast('Task saved on this phone')}}
@@ -139,6 +140,7 @@ async function send(){
 }
 function useList(txt){try{const s=String(txt||'').trim(),a=s.indexOf('{'),b=s.lastIndexOf('}');if(!s)throw new Error('Nothing pasted yet. In Tasklane tap “Copy for phone” first.');if(a<0||b<a)throw new Error('That is not a Tasklane task list.');
     const j=JSON.parse(s.slice(a,b+1));if(!j||j.app!=='tasklane-phone'||!Array.isArray(j.tasks))throw new Error('That is not a Tasklane task list.');
+    if(Array.isArray(j.got)){const G=new Set(j.got.map(String));S.items.forEach(i=>{if(G.has(i.id)){i.got=1;if(!i.sent)i.sent=stamp()}})}
     S.list={asof:j.exported||stamp(),tasks:j.tasks.filter(t=>t&&t.title).map(t=>({id:String(t.id||''),title:String(t.title).slice(0,200),due:/^\d{4}-\d\d-\d\d$/.test(t.due||'')?t.due:'',who:String(t.who||'').slice(0,80)}))};if(save()){tab='list';render();scrollTo(0,0);toast('Task list updated: '+S.list.tasks.length+' open tasks')}}
   catch(err){toast(err instanceof SyntaxError?'That is not a Tasklane task list.':(err.message||'Could not read that'))}}
 async function clipPaste(){let t=null;
@@ -147,12 +149,12 @@ async function clipPaste(){let t=null;
   if(!t.trim()){toast('Nothing copied yet. In Tasklane tap “Copy for phone” first.');return}
   if(t.indexOf('tasklane-offline')>=0&&t.indexOf('tasklane-phone')<0){toast('That is your own offline changes, not a task list. In Tasklane tap “Copy for phone”.');return}
   useList(t)}
-async function copyChanges(){const P=pending();if(!P.length)return;const now=new Date();
+async function copyChanges(again){const P=again?S.items.filter(i=>i.sent):pending();if(!P.length)return;const now=new Date();
   const txt=JSON.stringify({app:'tasklane-offline',version:1,made:now.toISOString(),items:P});let ok=false;
   try{await navigator.clipboard.writeText(txt);ok=true}catch(e){}
   if(!ok){const ta=document.createElement('textarea');ta.value=txt;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,txt.length);try{ok=document.execCommand('copy')}catch(e){}ta.remove()}
   if(!ok){toast('Copy did not work. Use “Save to Google Drive instead”.');return}
-  P.forEach(i=>{i.sent=now.toISOString()});save();render();toast('Copied. Now open Tasklane and paste.')}
+  if(!again)P.forEach(i=>{i.sent=now.toISOString()});save();render();toast('Copied. Now open Tasklane and paste.')}
 $('#pick').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;useList(await f.text())});
 addEventListener('online',render);addEventListener('offline',render);
 render();
